@@ -79,7 +79,7 @@ function blendPixel(buf, idx, r, g, b, alpha) {
   buf[idx + 3] = Math.round(outA * 255);
 }
 
-function renderIcon(size) {
+function renderIcon(size, grayscale = false) {
   const buf = Buffer.alloc(size * size * 4);
   const cx = size / 2;
   const cy = size / 2;
@@ -94,18 +94,18 @@ function renderIcon(size) {
   const rayHalfThick = size * 0.041;
 
   // Colors: soft lavender-white tile + deep indigo sunburst + subtle coral center dot
-  const bgR = 244;
-  const bgG = 244;
-  const bgB = 248;
-  const borderR = 216;
-  const borderG = 214;
-  const borderB = 232;
-  const markR = 78; // #4E46DC
-  const markG = 70;
-  const markB = 220;
-  const coreR = 200; // #C84B2F subtle warm dot
-  const coreG = 75;
-  const coreB = 47;
+  const bgR = grayscale ? 236 : 244;
+  const bgG = grayscale ? 236 : 244;
+  const bgB = grayscale ? 238 : 248;
+  const borderR = grayscale ? 204 : 216;
+  const borderG = grayscale ? 204 : 214;
+  const borderB = grayscale ? 208 : 232;
+  const markR = grayscale ? 140 : 78;
+  const markG = grayscale ? 142 : 70;
+  const markB = grayscale ? 150 : 220;
+  const coreR = grayscale ? 168 : 200;
+  const coreG = grayscale ? 170 : 75;
+  const coreB = grayscale ? 176 : 47;
 
   const samples = size <= 32 ? 3 : 2;
 
@@ -180,7 +180,11 @@ function renderIcon(size) {
 }
 
 for (const size of [16, 32, 48, 128]) {
-  const target = path.join(outDir, `icon-${size}.png`);
-  fs.writeFileSync(target, renderIcon(size));
-  console.log(`Generated ${path.relative(process.cwd(), target)}`);
+  const colorTarget = path.join(outDir, `icon-${size}.png`);
+  fs.writeFileSync(colorTarget, renderIcon(size, false));
+  console.log(`Generated ${path.relative(process.cwd(), colorTarget)}`);
+
+  const grayTarget = path.join(outDir, `icon-gray-${size}.png`);
+  fs.writeFileSync(grayTarget, renderIcon(size, true));
+  console.log(`Generated ${path.relative(process.cwd(), grayTarget)}`);
 }

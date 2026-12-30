@@ -5,7 +5,7 @@ import {
   STORAGE_KEYS,
 } from '../shared/defaults';
 import { logBrandBanner } from '../shared/banner';
-import { playChime } from '../shared/sound';
+import { installAudioUnlockListeners, playChime, unlockAudio } from '../shared/sound';
 import type { DiscordContextInfo, ExtensionMessage, LogEntry, QueueSettings, RuntimeStats } from '../shared/types';
 import { QueueEngine } from './engine';
 import { FloatingOverlay } from './overlay';
@@ -32,6 +32,7 @@ function isContextValid(): boolean {
 async function bootstrap(): Promise<void> {
   if (!isContextValid()) return;
   logBrandBanner('Discord Content Script', 'Hotkey: Alt+Shift+Q');
+  const removeAudioUnlock = installAudioUnlockListeners();
   let stored: Record<string, unknown> = {};
   try {
     stored = await chrome.storage.local.get([STORAGE_KEYS.settings, STORAGE_KEYS.stats, STORAGE_KEYS.logs]);
@@ -69,6 +70,7 @@ async function bootstrap(): Promise<void> {
       // ignore
     }
     window.removeEventListener('keydown', onKeydown);
+    removeAudioUnlock();
     window.__g1axQueueExtLoaded = false;
   };
 
@@ -163,6 +165,12 @@ async function bootstrap(): Promise<void> {
         ...payload,
       } satisfies ExtensionMessage);
     },
+    onPlaySoundFallback: (payload) => {
+      safeSendMessage({
+        type: 'G1AX_PLAY_SOUND',
+        ...payload,
+      } satisfies ExtensionMessage);
+    },
     onEmailAlert: (payload) => {
       safeSendMessage(
         {
@@ -186,6 +194,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const handleToggleRun = () => {
+    unlockAudio();
     const now = Date.now();
     if (now - lastToggleAt < 250) return;
     lastToggleAt = now;
@@ -338,11 +347,16 @@ async function bootstrap(): Promise<void> {
         return false;
       }
       case 'G1AX_TEST_SOUND': {
-        playChime(
-          message.soundVolume ?? settings.soundVolume,
-          'join',
-          message.soundPack ?? settings.soundPack,
-        );
+        const vol = message.soundVolume ?? settings.soundVolume;
+        const pack = message.soundPack ?? settings.soundPack;
+        if (!playChime(vol, 'join', pack)) {
+          safeSendMessage({
+            type: 'G1AX_PLAY_SOUND',
+            soundVolume: vol,
+            variant: 'join',
+            soundPack: pack,
+          } satisfies ExtensionMessage);
+        }
         sendResponse({ ok: true });
         return false;
       }

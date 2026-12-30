@@ -150,9 +150,23 @@ await build({
   outfile: path.join(distDir, 'content.js'),
 });
 
-// 7. Copy manifest.json and ensure icons are present.
+await build({
+  entryPoints: [path.join(root, 'src', 'extension', 'offscreen.ts')],
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: ['chrome114'],
+  minify: true,
+  outfile: path.join(distDir, 'offscreen.js'),
+});
+
+// 7. Copy manifest.json, offscreen.html, and ensure icons are present.
 const manifestSrc = path.join(root, 'extension', 'manifest.json');
 fs.copyFileSync(manifestSrc, path.join(distDir, 'manifest.json'));
+const offscreenHtmlSrc = path.join(root, 'extension', 'offscreen.html');
+if (fs.existsSync(offscreenHtmlSrc)) {
+  fs.copyFileSync(offscreenHtmlSrc, path.join(distDir, 'offscreen.html'));
+}
 
 const iconsSrc = path.join(root, 'public', 'icons');
 if (fs.existsSync(iconsSrc)) {
@@ -178,7 +192,7 @@ if (indexHtml.includes('/_next/') || indexHtml.includes('../next/')) {
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.json'), 'utf8'));
-for (const req of ['background.js', 'content.js', 'index.html', 'icons/icon-16.png', 'icons/icon-128.png']) {
+for (const req of ['background.js', 'content.js', 'offscreen.js', 'offscreen.html', 'index.html', 'icons/icon-16.png', 'icons/icon-128.png']) {
   if (!fs.existsSync(path.join(distDir, req))) {
     throw new Error(`Missing required extension output file: dist/${req}`);
   }

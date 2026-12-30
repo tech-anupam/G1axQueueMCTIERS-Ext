@@ -2,9 +2,50 @@ import type { SoundPack } from './types';
 
 let audioCtx: AudioContext | null = null;
 let masterBus: { comp: DynamicsCompressorNode; gain: GainNode } | null = null;
+let unlocked = false;
+let unlockListenersAttached = false;
+
+export function canPlayAudio(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (unlocked) return true;
+  if (typeof location !== 'undefined' && location.protocol === 'chrome-extension:') {
+    return true;
+  }
+  const activation = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean; isActive?: boolean } }).userActivation;
+  if (activation?.hasBeenActive || activation?.isActive) {
+    return true;
+  }
+  return false;
+}
+
+export function unlockAudio(): void {
+  unlocked = true;
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+}
+
+export function installAudioUnlockListeners(): () => void {
+  if (typeof window === 'undefined' || unlockListenersAttached) return () => {};
+  unlockListenersAttached = true;
+  const handler = () => {
+    unlockAudio();
+    cleanup();
+  };
+  const cleanup = () => {
+    unlockListenersAttached = false;
+    window.removeEventListener('pointerdown', handler, true);
+    window.removeEventListener('keydown', handler, true);
+    window.removeEventListener('touchstart', handler, true);
+  };
+  window.addEventListener('pointerdown', handler, { capture: true, passive: true });
+  window.addEventListener('keydown', handler, { capture: true, passive: true });
+  window.addEventListener('touchstart', handler, { capture: true, passive: true });
+  return cleanup;
+}
 
 function ensureAudio(): { ctx: AudioContext; out: AudioNode } | null {
-  if (typeof window === 'undefined') return null;
+  if (!canPlayAudio()) return null;
   const Ctor =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -89,11 +130,16 @@ export function playChime(
   volume = 0.9,
   variant: 'join' | 'dry' | 'start' = 'join',
   pack: SoundPack = 'mctiers-alarm',
-): void {
+): boolean {
   const bus = ensureAudio();
-  if (!bus) return;
+  if (!bus) return false;
 
   const { ctx, out } = bus;
+  if (ctx.state === 'suspended') {
+    // Still awaiting user gesture; let offscreen fallback handle playback if available.
+    return false;
+  }
+
   const now = ctx.currentTime;
   const v = Math.max(0.08, Math.min(1, volume));
 
@@ -108,7 +154,7 @@ export function playChime(
       wave: 'triangle',
       cutoff: 3600,
     });
-    return;
+    return true;
   }
 
   if (variant === 'dry') {
@@ -130,11 +176,10 @@ export function playChime(
       wave: 'sine',
       cutoff: 4600,
     });
-    return;
+    return true;
   }
 
   if (pack === 'crisp-chime') {
-    // Rich studio 3-note ascending bell chord (C6 - E6 - G6 with sub-warmth)
     const notes = [
       { f: 523.25, hf: 1046.5, t: 0, d: 0.42, g: 0.36 },
       { f: 659.25, hf: 1318.5, t: 0.07, d: 0.45, g: 0.34 },
@@ -153,11 +198,10 @@ export function playChime(
         cutoff: 5400,
       });
     }
-    return;
+    return true;
   }
 
   if (pack === 'radar-ping') {
-    // High-clarity dual sonar ping (cuts through headphones / speakers instantly)
     const pulses = [
       { f: 987.77, t: 0, d: 0.24, g: 0.44 },
       { f: 1479.98, t: 0.13, d: 0.28, g: 0.48 },
@@ -176,10 +220,9 @@ export function playChime(
         cutoff: 6200,
       });
     }
-    return;
+    return true;
   }
 
-  // Default: 'mctiers-alarm' — punchy energetic alert chord with double-hit clarity
   const hits = [
     { f: 659.25, hf: 1318.5, t: 0.0, d: 0.19, g: 0.44, wave: 'sawtooth' as OscillatorType, cut: 3000 },
     { f: 880.0, hf: 1760.0, t: 0.085, d: 0.21, g: 0.46, wave: 'triangle' as OscillatorType, cut: 4400 },
@@ -198,4 +241,5 @@ export function playChime(
       cutoff: h.cut,
     });
   }
+  return true;
 }

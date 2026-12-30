@@ -2,7 +2,52 @@ import { DEFAULT_SETTINGS, ENGINE_META, EXTENSION_NAME, INITIAL_STATS, parseDisc
 import type { EngineMode, ExtensionMessage, QueueSettings, RuntimeStats } from '../shared/types';
 
 const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
+const OFFSCREEN_URL = 'offscreen.html';
 let lastEmailSentAt = 0;
+let creatingOffscreen: Promise<void> | null = null;
+
+async function ensureOffscreenDocument(): Promise<void> {
+  if (!chrome.offscreen) return;
+  const contexts = await chrome.runtime.getContexts?.({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)],
+  });
+  if (contexts && contexts.length > 0) return;
+
+  if (creatingOffscreen) {
+    await creatingOffscreen;
+    return;
+  }
+
+  creatingOffscreen = chrome.offscreen
+    .createDocument({
+      url: OFFSCREEN_URL,
+      reasons: [chrome.offscreen.Reason.AUDIO_PLAYBACK],
+      justification: 'Play queue alert chime and alarm sounds without triggering page autoplay blocks.',
+    })
+    .finally(() => {
+      creatingOffscreen = null;
+    });
+  await creatingOffscreen;
+}
+
+async function playViaOffscreen(
+  soundVolume: number,
+  variant: 'join' | 'dry' | 'start',
+  soundPack: 'mctiers-alarm' | 'crisp-chime' | 'radar-ping',
+): Promise<void> {
+  try {
+    await ensureOffscreenDocument();
+    await chrome.runtime.sendMessage({
+      type: 'G1AX_OFFSCREEN_PLAY',
+      soundVolume,
+      variant,
+      soundPack,
+    } satisfies ExtensionMessage);
+  } catch {
+    // Ignore if offscreen API is unavailable.
+  }
+}
 
 async function sendDiscordWebhook(
   webhookUrl: string,
@@ -203,14 +248,61 @@ async function sendWeb3FormsEmail(payload: {
   }
 }
 
-function setBadge(isRunning: boolean, clicks: number): void {
+const COLOR_ICON_PATHS = {
+  16: 'icons/icon-16.png',
+  32: 'icons/icon-32.png',
+  48: 'icons/icon-48.png',
+  128: 'icons/icon-128.png',
+};
+
+const GRAY_ICON_PATHS = {
+  16: 'icons/icon-gray-16.png',
+  32: 'icons/icon-gray-32.png',
+  48: 'icons/icon-gray-48.png',
+  128: 'icons/icon-gray-128.png',
+};
+
+function applyTabIndicator(tabId: number | undefined, isDiscord: boolean, isRunning: boolean, clicks: number): void {
+  const scope = typeof tabId === 'number' ? { tabId } : {};
+  if (!isDiscord) {
+    chrome.action.setIcon({ ...scope, path: GRAY_ICON_PATHS }).catch(() => {});
+    chrome.action.setBadgeText({ ...scope, text: '' }).catch(() => {});
+    chrome.action.setTitle({ ...scope, title: `${EXTENSION_NAME} (Discord tabs only)` }).catch(() => {});
+    return;
+  }
+
+  chrome.action.setIcon({ ...scope, path: COLOR_ICON_PATHS }).catch(() => {});
   if (isRunning) {
     const label = clicks > 0 ? String(Math.min(clicks, 999)) : 'ON';
-    chrome.action.setBadgeText({ text: label });
-    chrome.action.setBadgeBackgroundColor({ color: '#1F7F77' });
-    chrome.action.setBadgeTextColor({ color: '#FFFFFF' });
+    chrome.action.setBadgeText({ ...scope, text: label }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ ...scope, color: '#1F7F77' }).catch(() => {});
+    chrome.action.setBadgeTextColor({ ...scope, color: '#FFFFFF' }).catch(() => {});
+    chrome.action.setTitle({ ...scope, title: `${EXTENSION_NAME} - Watching this Discord tab` }).catch(() => {});
   } else {
-    chrome.action.setBadgeText({ text: '' });
+    chrome.action.setBadgeText({ ...scope, text: '•' }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ ...scope, color: '#4E46DC' }).catch(() => {});
+    chrome.action.setBadgeTextColor({ ...scope, color: '#FFFFFF' }).catch(() => {});
+    chrome.action.setTitle({ ...scope, title: `${EXTENSION_NAME} - Active on this Discord tab (Idle)` }).catch(() => {});
+  }
+}
+
+function setBadge(isRunning: boolean, clicks: number, tabId?: number): void {
+  applyTabIndicator(tabId, true, isRunning, clicks);
+}
+
+async function syncTabVisual(tabId: number, url?: string): Promise<void> {
+  try {
+    const resolvedUrl = url ?? (await chrome.tabs.get(tabId)).url;
+    const isDiscord = parseDiscordUrl(resolvedUrl).isDiscord;
+    if (!isDiscord) {
+      applyTabIndicator(tabId, false, false, 0);
+      return;
+    }
+    const stored = await chrome.storage.local.get([STORAGE_KEYS.stats]);
+    const stats = stored[STORAGE_KEYS.stats] as Partial<RuntimeStats> | undefined;
+    applyTabIndicator(tabId, true, Boolean(stats?.isRunning), stats?.sessionClicks ?? 0);
+  } catch {
+    // Tab closed or inaccessible.
   }
 }
 
@@ -229,7 +321,20 @@ chrome.runtime.onInstalled.addListener(async () => {
   if (Object.keys(updates).length > 0) {
     await chrome.storage.local.set(updates);
   }
-  setBadge(false, 0);
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (typeof activeTab?.id === 'number') {
+    void syncTabVisual(activeTab.id, activeTab.url);
+  }
+});
+
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  void syncTabVisual(tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || changeInfo.status === 'complete') {
+    void syncTabVisual(tabId, changeInfo.url ?? tab.url);
+  }
 });
 
 chrome.commands.onCommand.addListener(async (command) => {
@@ -245,7 +350,7 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
   if (message.type === 'G1AX_BADGE_UPDATE') {
-    setBadge(message.isRunning, message.clicks);
+    setBadge(message.isRunning, message.clicks, sender.tab?.id);
     sendResponse({ ok: true });
     return false;
   }
@@ -258,6 +363,12 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       message: message.message,
       priority: 2,
     });
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message.type === 'G1AX_PLAY_SOUND') {
+    void playViaOffscreen(message.soundVolume, message.variant, message.soundPack);
     sendResponse({ ok: true });
     return false;
   }
@@ -289,9 +400,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
   if (message.type === 'G1AX_STATE_CHANGED') {
     const stats: RuntimeStats = message.stats;
-    setBadge(stats.isRunning, stats.sessionClicks);
-    // Do not block; popup listens via runtime.onMessage directly too.
-    void sender;
+    setBadge(stats.isRunning, stats.sessionClicks, sender.tab?.id);
     sendResponse({ ok: true });
     return false;
   }
@@ -305,7 +414,10 @@ chrome.tabs.onRemoved.addListener(async () => {
       url: ['https://discord.com/*', 'https://ptb.discord.com/*', 'https://canary.discord.com/*'],
     });
     if (tabs.length === 0) {
-      setBadge(false, 0);
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (typeof active?.id === 'number') {
+        void syncTabVisual(active.id, active.url);
+      }
     }
   } catch {
     // ignore

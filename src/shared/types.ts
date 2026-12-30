@@ -119,6 +119,8 @@ export type ExtensionMessage =
   | { type: 'G1AX_CLEAR_LOGS' }
   | { type: 'G1AX_RESET_STATS' }
   | { type: 'G1AX_TEST_SOUND'; soundPack?: SoundPack; soundVolume?: number }
+  | { type: 'G1AX_PLAY_SOUND'; soundVolume: number; variant: 'join' | 'dry' | 'start'; soundPack: SoundPack }
+  | { type: 'G1AX_OFFSCREEN_PLAY'; soundVolume: number; variant: 'join' | 'dry' | 'start'; soundPack: SoundPack }
   | { type: 'G1AX_SILENCE_ALARM' }
   | { type: 'G1AX_STATE_CHANGED'; stats: RuntimeStats; context: DiscordContextInfo; latestLog?: LogEntry }
   | { type: 'G1AX_NOTIFY'; title: string; message: string; label: string; latencyMs: number; channelName: string }

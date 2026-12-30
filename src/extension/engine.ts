@@ -2,7 +2,7 @@ import { INITIAL_STATS, MAX_LOGS, parseDiscordUrl } from '../shared/defaults';
 import { logEngineEvent } from '../shared/banner';
 import { compileMatcher, isChannelAllowed, normalizeButtonText, type CompiledMatcher } from '../shared/matcher';
 import { playChime } from '../shared/sound';
-import type { DiscordContextInfo, EngineMode, LogEntry, QueueSettings, RuntimeStats } from '../shared/types';
+import type { DiscordContextInfo, EngineMode, LogEntry, QueueSettings, RuntimeStats, SoundPack } from '../shared/types';
 
 export interface EngineCallbacks {
   onStateChange: (stats: RuntimeStats, context: DiscordContextInfo, latestLog?: LogEntry) => void;
@@ -18,6 +18,11 @@ export interface EngineCallbacks {
     channelName: string;
     latencyMs: number;
     engineMode: EngineMode;
+  }) => void;
+  onPlaySoundFallback: (payload: {
+    soundVolume: number;
+    variant: 'join' | 'dry' | 'start';
+    soundPack: SoundPack;
   }) => void;
 }
 
@@ -168,7 +173,7 @@ export class QueueEngine {
     );
 
     if (this.settings.soundEnabled) {
-      playChime(this.settings.soundVolume, 'start', this.settings.soundPack);
+      this.playSoundWithFallback('start');
     }
 
     // Immediate initial sweep if user allows clicking existing visible buttons
@@ -233,13 +238,24 @@ export class QueueEngine {
     this.scheduleEmit(true, entry);
   }
 
+  private playSoundWithFallback(variant: 'join' | 'dry' | 'start'): void {
+    const played = playChime(this.settings.soundVolume, variant, this.settings.soundPack);
+    if (!played) {
+      this.callbacks.onPlaySoundFallback({
+        soundVolume: this.settings.soundVolume,
+        variant,
+        soundPack: this.settings.soundPack,
+      });
+    }
+  }
+
   private triggerSoundAlert(): void {
     if (!this.settings.soundEnabled) return;
     const now = Date.now();
     const repeatMs = Math.max(500, Math.round(this.settings.alarmIntervalSec * 1000));
     if (now - this.lastSoundAt >= Math.min(450, repeatMs * 0.7)) {
       this.lastSoundAt = now;
-      playChime(this.settings.soundVolume, 'join', this.settings.soundPack);
+      this.playSoundWithFallback('join');
     }
 
     if (this.settings.alarmRepeatEnabled && this.alarmTimer === null) {
@@ -250,7 +266,7 @@ export class QueueEngine {
           return;
         }
         this.lastSoundAt = Date.now();
-        playChime(this.settings.soundVolume, 'join', this.settings.soundPack);
+        this.playSoundWithFallback('join');
       }, repeatMs);
     }
   }
@@ -525,7 +541,7 @@ export class QueueEngine {
     if (this.settings.dryRun) {
       this.highlightElement(el, '#4E46DC');
       if (this.settings.soundEnabled) {
-        playChime(this.settings.soundVolume, 'dry', this.settings.soundPack);
+        this.playSoundWithFallback('dry');
       }
       const entry: LogEntry = {
         id: `${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
