@@ -53,27 +53,15 @@ When `npm run build` finishes, you will have a ready-to-load **`dist`** folder i
 
 The toolbar popup and the draggable floating pill inside Discord stay in sync when you start, stop, or silence alerts from either control.
 
-## 5. Alerts Setup (Sound, Desktop, Email & Webhook)
+## 5. Alerts Setup
 
-Open **Scope & Alerts** (middle circular button at the bottom of the popup):
+Open **Scope & Alerts** (middle bottom icon) or the **Bell** icon at the top:
 
-### Sound & Repeating Alarm
-- Toggle **Chime on click** on or off.
-- Pick a tone: **Queue Alarm**, **Crisp Chime**, or **Radar Ping**.
-- Adjust volume and press **Test** to preview.
-- Enable **Keep hitting alarm sound** to repeat the alert every `0.5s` to `15s` (default `1.2s`) until you click **Stop Watching** or the **Silence** button.
+- **Sound:** Choose `Queue Alarm`, `Crisp Chime`, or `Radar Ping`, adjust volume, and press **Test**. Enable **Keep hitting alarm sound** to repeat every `0.5s` to `15s` until stopped or silenced.
+- **Desktop:** Toggle **Desktop notification** on and allow notifications for your browser in OS settings.
+- **Email (Web3Forms) & Webhook:** A Web3Forms key is pre-filled. To use your own inbox, click **Get key** at [web3forms.com](https://web3forms.com), paste it into **Access key**, and click **Send test alert**. If Web3Forms returns a Cloudflare `403`, paste a Discord Webhook URL (`https://discord.com/api/webhooks/...`) right below it for direct delivery. External alerts run only on real queue clicks and respect your cooldown.
 
-### Desktop Notification
-- Turn **Desktop notification** on or off.
-- Make sure notifications are allowed for your browser in your OS settings.
-
-### Email Alert (Web3Forms) & Discord Webhook Backup
-- A Web3Forms access key is pre-filled so email alerts can be tested immediately.
-- To route emails to your own inbox, click **Get key** to create a free key at [web3forms.com](https://web3forms.com), paste it into **Access key**, and click **Send test alert**.
-- **Cloudflare 403 note:** Web3Forms can block direct browser-extension requests with an HTTP `403` Cloudflare challenge. If **Send test alert** reports that error, paste a **Discord Webhook URL** (`https://discord.com/api/webhooks/...`) into the backup field right below for reliable instant alerts.
-- Alerts fire only on **real queue clicks** (never on dry-run scans) and respect your **Cooldown (sec)** setting.
-
-> **Security note:** Any Web3Forms key stored inside a client-side extension package is visible to anyone inspecting the code. You can replace or rotate the key at any time inside **Scope & Alerts**.
+> Client-side extension keys are visible in source or unpacked files. Swap or rotate yours anytime in **Scope & Alerts**.
 
 ## 6. Customizing the Hotkey
 
