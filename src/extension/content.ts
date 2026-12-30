@@ -21,9 +21,23 @@ if (!window.__g1axQueueExtLoaded) {
   void bootstrap();
 }
 
+function isContextValid(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+}
+
 async function bootstrap(): Promise<void> {
+  if (!isContextValid()) return;
   logBrandBanner('Discord Content Script', 'Hotkey: Alt+Shift+Q');
-  const stored = await chrome.storage.local.get([STORAGE_KEYS.settings, STORAGE_KEYS.stats, STORAGE_KEYS.logs]);
+  let stored: Record<string, unknown> = {};
+  try {
+    stored = await chrome.storage.local.get([STORAGE_KEYS.settings, STORAGE_KEYS.stats, STORAGE_KEYS.logs]);
+  } catch {
+    return;
+  }
   const rawSettings = stored[STORAGE_KEYS.settings] as Partial<QueueSettings> | undefined;
   let settings: QueueSettings = sanitizeSettings(rawSettings || DEFAULT_SETTINGS);
   const rawStats = stored[STORAGE_KEYS.stats] as Partial<RuntimeStats> | undefined;
@@ -32,79 +46,142 @@ async function bootstrap(): Promise<void> {
   const initialLogs: LogEntry[] = Array.isArray(rawLogs) ? (rawLogs as LogEntry[]) : [];
 
   let overlay!: FloatingOverlay;
+  let engine!: QueueEngine;
   let lastToggleAt = 0;
   let autoResumeTimer: number | null = null;
+  let disposed = false;
+
+  const disposeInvalidated = () => {
+    if (disposed) return;
+    disposed = true;
+    if (autoResumeTimer !== null) {
+      clearTimeout(autoResumeTimer);
+      autoResumeTimer = null;
+    }
+    try {
+      engine?.destroy();
+    } catch {
+      // ignore
+    }
+    try {
+      overlay?.destroy();
+    } catch {
+      // ignore
+    }
+    window.removeEventListener('keydown', onKeydown);
+    window.__g1axQueueExtLoaded = false;
+  };
+
+  const safeStorageSet = (data: Record<string, unknown>) => {
+    if (disposed || !isContextValid()) {
+      disposeInvalidated();
+      return;
+    }
+    try {
+      chrome.storage.local.set(data).catch(() => {});
+    } catch {
+      disposeInvalidated();
+    }
+  };
+
+  const safeSendMessage = (
+    msg: ExtensionMessage,
+    onResult?: (res: { ok?: boolean; skipped?: boolean; message?: string; error?: string } | undefined) => void,
+    onFailure?: () => void,
+  ) => {
+    if (disposed || !isContextValid()) {
+      disposeInvalidated();
+      return;
+    }
+    try {
+      const promise = chrome.runtime.sendMessage(msg);
+      if (onResult) {
+        promise.then(onResult).catch(() => {
+          if (!isContextValid()) disposeInvalidated();
+          else onFailure?.();
+        });
+      } else {
+        promise.catch(() => {
+          if (!isContextValid()) disposeInvalidated();
+        });
+      }
+    } catch {
+      disposeInvalidated();
+    }
+  };
 
   const persistState = (stats: RuntimeStats, logs: LogEntry[]) => {
-    chrome.storage.local
-      .set({
-        [STORAGE_KEYS.stats]: stats,
-        [STORAGE_KEYS.logs]: logs,
-      })
-      .catch(() => {});
+    safeStorageSet({
+      [STORAGE_KEYS.stats]: stats,
+      [STORAGE_KEYS.logs]: logs,
+    });
   };
 
   const persistSettings = (next: QueueSettings) => {
+    if (disposed || !isContextValid()) {
+      disposeInvalidated();
+      return;
+    }
     settings = next;
     engine.updateSettings(next);
     overlay.render(settings, engine.getStats(), engine.getContext());
-    chrome.storage.local.set({ [STORAGE_KEYS.settings]: next }).catch(() => {});
+    safeStorageSet({ [STORAGE_KEYS.settings]: next });
   };
 
   // Persist migrated v2 settings immediately if needed.
   if ((rawSettings?.schemaVersion ?? 1) < (settings.schemaVersion ?? 2)) {
-    chrome.storage.local.set({ [STORAGE_KEYS.settings]: settings }).catch(() => {});
+    safeStorageSet({ [STORAGE_KEYS.settings]: settings });
   }
 
   const broadcastState = (stats: RuntimeStats, context: DiscordContextInfo, latestLog?: LogEntry) => {
-    chrome.runtime
-      .sendMessage({
-        type: 'G1AX_STATE_CHANGED',
-        stats,
-        context,
-        latestLog,
-      } satisfies ExtensionMessage)
-      .catch(() => {});
-    chrome.runtime
-      .sendMessage({
-        type: 'G1AX_BADGE_UPDATE',
-        isRunning: stats.isRunning,
-        clicks: stats.sessionClicks,
-      } satisfies ExtensionMessage)
-      .catch(() => {});
+    safeSendMessage({
+      type: 'G1AX_STATE_CHANGED',
+      stats,
+      context,
+      latestLog,
+    } satisfies ExtensionMessage);
+    safeSendMessage({
+      type: 'G1AX_BADGE_UPDATE',
+      isRunning: stats.isRunning,
+      clicks: stats.sessionClicks,
+    } satisfies ExtensionMessage);
   };
 
-  const engine = new QueueEngine(settings, previousStats, initialLogs, {
+  engine = new QueueEngine(settings, previousStats, initialLogs, {
     onStateChange: (stats, context, latestLog) => {
+      if (disposed || !isContextValid()) {
+        disposeInvalidated();
+        return;
+      }
       overlay.render(settings, stats, context);
       persistState(stats, engine.getLogs());
       broadcastState(stats, context, latestLog);
     },
     onNotify: (payload) => {
-      chrome.runtime
-        .sendMessage({
-          type: 'G1AX_NOTIFY',
-          ...payload,
-        } satisfies ExtensionMessage)
-        .catch(() => {});
+      safeSendMessage({
+        type: 'G1AX_NOTIFY',
+        ...payload,
+      } satisfies ExtensionMessage);
     },
     onEmailAlert: (payload) => {
-      chrome.runtime
-        .sendMessage({
+      safeSendMessage(
+        {
           type: 'G1AX_SEND_EMAIL_ALERT',
           ...payload,
-        } satisfies ExtensionMessage)
-        .then((res: { ok?: boolean; skipped?: boolean; message?: string; error?: string } | undefined) => {
-          if (!res || res.skipped) return;
+        } satisfies ExtensionMessage,
+        (res) => {
+          if (disposed || !res || res.skipped) return;
           engine.recordAlertResult(
             Boolean(res.ok),
             res.ok ? res.message || 'Alert delivered.' : res.error || 'Email alert failed.',
             payload.channelName,
           );
-        })
-        .catch(() => {
+        },
+        () => {
+          if (disposed) return;
           engine.recordAlertResult(false, 'Could not reach background worker for email alert.', payload.channelName);
-        });
+        },
+      );
     },
   });
 
@@ -151,7 +228,11 @@ async function bootstrap(): Promise<void> {
   }
 
   // In-page hotkey fallback (matches Alt+Shift+Q by default, debounced against chrome.commands)
-  window.addEventListener('keydown', (e) => {
+  const onKeydown = (e: KeyboardEvent) => {
+    if (disposed || !isContextValid()) {
+      disposeInvalidated();
+      return;
+    }
     if (!settings.hotkeyEnabled) return;
     const target = e.target as HTMLElement | null;
     if (
@@ -164,9 +245,14 @@ async function bootstrap(): Promise<void> {
       e.preventDefault();
       handleToggleRun();
     }
-  });
+  };
+  window.addEventListener('keydown', onKeydown);
 
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (disposed || !isContextValid()) {
+      disposeInvalidated();
+      return;
+    }
     if (area !== 'local') return;
     if (changes[STORAGE_KEYS.settings]?.newValue) {
       settings = sanitizeSettings(changes[STORAGE_KEYS.settings].newValue as Partial<QueueSettings>);

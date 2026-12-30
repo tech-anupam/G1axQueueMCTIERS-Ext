@@ -194,6 +194,17 @@ export class QueueEngine {
     this.scheduleEmit(true);
   }
 
+  public destroy(): void {
+    this.stats.isRunning = false;
+    this.stats.activityLevel = 0;
+    if (this.alarmTimer !== null) {
+      clearInterval(this.alarmTimer);
+      this.alarmTimer = null;
+    }
+    this.stats.alarmActive = false;
+    this.teardownLoops();
+  }
+
   public silenceAlarm(emit = true): void {
     if (this.alarmTimer !== null) {
       clearInterval(this.alarmTimer);

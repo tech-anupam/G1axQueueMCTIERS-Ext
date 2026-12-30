@@ -14,8 +14,15 @@ const FONT_STYLE_ID = 'g1ax-queue-fontfaces';
 
 function ensureFontsInjected(): void {
   if (document.getElementById(FONT_STYLE_ID)) return;
-  const figtreeUrl = chrome.runtime.getURL('fonts/figtree-latin-wght-normal.woff2');
-  const monoUrl = chrome.runtime.getURL('fonts/jetbrains-mono-latin-wght-normal.woff2');
+  let figtreeUrl = '';
+  let monoUrl = '';
+  try {
+    if (!chrome.runtime?.id) return;
+    figtreeUrl = chrome.runtime.getURL('fonts/figtree-latin-wght-normal.woff2');
+    monoUrl = chrome.runtime.getURL('fonts/jetbrains-mono-latin-wght-normal.woff2');
+  } catch {
+    return;
+  }
   const style = document.createElement('style');
   style.id = FONT_STYLE_ID;
   style.textContent = `
