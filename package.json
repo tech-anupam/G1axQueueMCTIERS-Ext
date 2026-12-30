@@ -1,0 +1,30 @@
+{
+  "name": "g1ax-queue-mctiers-ext",
+  "version": "1.0.0",
+  "private": true,
+  "description": "G1axQueueMCTIERS-Ext — Fast Discord-only MCTiers queue watcher extension by tech.anupam (github.com/tech-anupam)",
+  "author": "tech.anupam <https://github.com/tech-anupam>",
+  "scripts": {
+    "dev": "node node_modules/next/dist/bin/next dev",
+    "build:next": "node node_modules/next/dist/bin/next build",
+    "build": "node scripts/generate-icons.mjs && node node_modules/next/dist/bin/next build && node scripts/build-extension.mjs",
+    "icons": "node scripts/generate-icons.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "lucide-react": "^1.96.0",
+    "next": "^16.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.32",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.8.0"
+  }
+}

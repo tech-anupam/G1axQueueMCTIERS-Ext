@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+dist/
+*.log
+.DS_Store
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/config.local.json
+tsconfig.tsbuildinfo

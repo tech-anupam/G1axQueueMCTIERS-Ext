@@ -1,0 +1,40 @@
+{
+  "name": "G1axQueueMCTIERS-Ext",
+  "mode": "operate",
+  "platform": "web",
+  "tokens": {
+    "colors": {
+      "shell": "#ececed",
+      "pill": "#dedee2",
+      "pillHover": "#d4d4da",
+      "white": "#ffffff",
+      "lavender": "#eae8fc",
+      "lavenderHover": "#e1ddfb",
+      "indigo": "#463ecf",
+      "indigoSolid": "#4e46dc",
+      "indigoBar": "#7a73e8",
+      "tealOn": "#1f7f77",
+      "slateOff": "#6e717c",
+      "coral": "#c84b2f",
+      "coralHover": "#b54026",
+      "stop": "#1d1f26",
+      "inkPrimary": "#1a1b20",
+      "inkSecondary": "#4e505b",
+      "inkTertiary": "#606370",
+      "borderSubtle": "#d3d3d9",
+      "borderPopover": "#e6e6ec"
+    },
+    "typography": {
+      "sans": "Figtree Variable",
+      "mono": "JetBrains Mono Variable",
+      "popupWidth": "360px"
+    },
+    "radii": {
+      "shellDesktop": "28px",
+      "pill": "26px",
+      "popover": "20px",
+      "fieldGroup": "16px",
+      "chip": "999px"
+    }
+  }
+}
