@@ -31,6 +31,8 @@ import {
   INITIAL_STATS,
   INSTAGRAM_URL,
   PRESETS,
+  sanitizeSettings,
+  STORAGE_KEYS,
 } from '@/shared/defaults';
 import { logBrandBanner } from '@/shared/banner';
 import { formatLatency } from '@/shared/matcher';
@@ -119,19 +121,47 @@ export function QueuePopup() {
     });
 
     if (isExtensionRuntime()) {
-      const listener = (message: ExtensionMessage) => {
+      const listener = (message: ExtensionMessage, sender: chrome.runtime.MessageSender) => {
         if (message.type === 'G1AX_STATE_CHANGED') {
           setStats((prev) => ({ ...prev, ...message.stats }));
-          setContext((prev) => ({ ...prev, ...message.context, connected: true }));
+          setContext((prev) => ({
+            ...prev,
+            ...message.context,
+            tabId: prev.tabId ?? sender.tab?.id ?? null,
+            isDiscordTab: prev.isDiscordTab || Boolean(message.context?.isDiscordTab),
+            connected: true,
+          }));
           if (message.latestLog) {
             setLogs((prev) => [message.latestLog!, ...prev.filter((x) => x.id !== message.latestLog!.id)].slice(0, 120));
           }
         }
       };
+
+      const storageListener = (
+        changes: Record<string, chrome.storage.StorageChange>,
+        area: string,
+      ) => {
+        if (area !== 'local') return;
+        if (changes[STORAGE_KEYS.settings]?.newValue) {
+          setSettings(sanitizeSettings(changes[STORAGE_KEYS.settings].newValue as Partial<QueueSettings>));
+        }
+        if (changes[STORAGE_KEYS.stats]?.newValue) {
+          setStats((prev) => ({
+            ...prev,
+            ...(changes[STORAGE_KEYS.stats].newValue as Partial<RuntimeStats>),
+          }));
+        }
+        if (Array.isArray(changes[STORAGE_KEYS.logs]?.newValue)) {
+          setLogs(changes[STORAGE_KEYS.logs].newValue as LogEntry[]);
+        }
+      };
+
       chrome.runtime.onMessage.addListener(listener);
+      chrome.storage.onChanged.addListener(storageListener);
       return () => {
         alive = false;
         chrome.runtime.onMessage.removeListener(listener);
+        chrome.storage.onChanged.removeListener(storageListener);
       };
     }
 

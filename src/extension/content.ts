@@ -259,6 +259,20 @@ async function bootstrap(): Promise<void> {
       engine.updateSettings(settings);
       overlay.render(settings, engine.getStats(), engine.getContext());
     }
+    if (changes[STORAGE_KEYS.stats]?.newValue) {
+      const incoming = changes[STORAGE_KEYS.stats].newValue as Partial<RuntimeStats>;
+      const current = engine.getStats();
+      if (incoming.isRunning === false && current.isRunning) {
+        if (autoResumeTimer !== null) {
+          clearTimeout(autoResumeTimer);
+          autoResumeTimer = null;
+        }
+        engine.stop(incoming.stoppedReason || 'Stopped from popup');
+      } else if (incoming.alarmActive === false && current.alarmActive) {
+        engine.silenceAlarm(false);
+        overlay.render(settings, engine.getStats(), engine.getContext());
+      }
+    }
   });
 
   chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
@@ -274,10 +288,15 @@ async function bootstrap(): Promise<void> {
         return false;
       }
       case 'G1AX_START': {
+        if (autoResumeTimer !== null) {
+          clearTimeout(autoResumeTimer);
+          autoResumeTimer = null;
+        }
         if (message.settings) {
           persistSettings(sanitizeSettings({ ...settings, ...message.settings }));
         }
         engine.start();
+        overlay.render(settings, engine.getStats(), engine.getContext());
         sendResponse({ ok: true, stats: engine.getStats(), context: engine.getContext() });
         return false;
       }
@@ -287,11 +306,13 @@ async function bootstrap(): Promise<void> {
           autoResumeTimer = null;
         }
         engine.stop(message.reason || 'Stopped by user');
+        overlay.render(settings, engine.getStats(), engine.getContext());
         sendResponse({ ok: true, stats: engine.getStats(), context: engine.getContext() });
         return false;
       }
       case 'G1AX_SILENCE_ALARM': {
         engine.silenceAlarm(true);
+        overlay.render(settings, engine.getStats(), engine.getContext());
         sendResponse({ ok: true, stats: engine.getStats() });
         return false;
       }

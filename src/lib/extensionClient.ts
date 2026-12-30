@@ -177,29 +177,61 @@ export async function stopWatching(
       .catch(() => {});
   }
 
-  if (!isExtensionRuntime() || tabId === null) {
+  if (!isExtensionRuntime()) {
     return { ok: true, stats: stoppedStats };
   }
+
+  // Stop the active tab AND any other open Discord tabs so the floating overlay never stays stuck on "On".
+  let latestContext: DiscordContextInfo | undefined;
+  const tabIds = new Set<number>();
+  if (tabId !== null) tabIds.add(tabId);
   try {
-    const res = await chrome.tabs.sendMessage(tabId, {
-      type: 'G1AX_STOP',
-      reason: 'Stopped by user',
-    } satisfies ExtensionMessage);
-    if (res?.stats) {
-      return { ok: true, stats: { ...res.stats, isRunning: false, alarmActive: false }, context: res.context };
+    const discordTabs = await chrome.tabs.query({
+      url: ['https://discord.com/*', 'https://ptb.discord.com/*', 'https://canary.discord.com/*'],
+    });
+    for (const t of discordTabs) {
+      if (typeof t.id === 'number') tabIds.add(t.id);
     }
-    return { ok: true, stats: stoppedStats };
   } catch {
-    return { ok: true, stats: stoppedStats };
+    // ignore
   }
+
+  let resolvedStats = stoppedStats;
+  for (const id of tabIds) {
+    try {
+      const res = await chrome.tabs.sendMessage(id, {
+        type: 'G1AX_STOP',
+        reason: 'Stopped by user',
+      } satisfies ExtensionMessage);
+      if (id === tabId && res?.stats) {
+        resolvedStats = { ...res.stats, isRunning: false, alarmActive: false, activityLevel: 0 };
+        latestContext = res.context;
+      }
+    } catch {
+      // Tab may not have content script loaded yet.
+    }
+  }
+
+  return { ok: true, stats: resolvedStats, context: latestContext };
 }
 
 export async function silenceAlarm(tabId: number | null): Promise<void> {
-  if (!isExtensionRuntime() || tabId === null) return;
+  if (!isExtensionRuntime()) return;
   try {
-    await chrome.tabs.sendMessage(tabId, { type: 'G1AX_SILENCE_ALARM' } satisfies ExtensionMessage);
+    const stored = await chrome.storage.local.get([STORAGE_KEYS.stats]);
+    const current = (stored[STORAGE_KEYS.stats] as Partial<RuntimeStats> | undefined) || INITIAL_STATS;
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.stats]: { ...INITIAL_STATS, ...current, alarmActive: false },
+    });
   } catch {
     // ignore
+  }
+  if (tabId !== null) {
+    try {
+      await chrome.tabs.sendMessage(tabId, { type: 'G1AX_SILENCE_ALARM' } satisfies ExtensionMessage);
+    } catch {
+      // ignore
+    }
   }
 }
 
